@@ -59,33 +59,19 @@ df_wide |>
 
 # Full ddCT -> stats -> plot pipeline for a given reference CT
 # ref_ct: function(data) returning the reference CT per row
-run_analysis <- function(ref_ct, ref_label, outfile) {
-  cat("\n\n############ Reference:", ref_label, "############\n")
-
-  df_dct <- df_wide |>
-    mutate(ref_ct = ref_ct(pick(everything())),
-           dct_DUSP11 = DUSP11 - ref_ct,
-           dct_ISG15 = ISG15 - ref_ct)
-
-  # ddCT: each delivery normalized to its own 0 dose (mean dCT of the 0 bio reps)
-  control_avg <- df_dct |>
-    filter(dose == "0") |>
-    summarize(across(c(dct_DUSP11, dct_ISG15), \(x) mean(x, na.rm = TRUE), .names = "ctrl_{.col}"), .by = delivery)
-
-  df_ddct <- df_dct |>
-    left_join(control_avg, by = "delivery") |>
-    mutate(ddct_DUSP11 = dct_DUSP11 - ctrl_dct_DUSP11,
-           ddct_ISG15 = dct_ISG15 - ctrl_dct_ISG15,
-           foldchange_DUSP11 = 2^(-ddct_DUSP11),
-           foldchange_ISG15 = 2^(-ddct_ISG15)) |>
-    select(-starts_with("ctrl_")) |>
-    arrange(delivery, dose, Task)
+# targets: genes to normalize to that reference
+run_analysis <- function(ref_ct, ref_label, outfile, targets = c("DUSP11", "ISG15")) {
+  cat("\n\n############", paste(targets, collapse = ", "), "| reference:", ref_label, "############\n")
 
   # Long format: one row per sample x replicate x gene
-  df_long <- df_ddct |>
-    select(delivery, dose, Task, ddct_DUSP11, ddct_ISG15) |>
-    pivot_longer(starts_with("ddct_"), names_to = "gene", names_prefix = "ddct_", values_to = "ddct") |>
-    filter(!is.na(ddct))
+  # ddCT: each delivery normalized to its own 0 dose (mean dCT of the 0 bio reps)
+  df_long <- df_wide |>
+    mutate(ref_ct = ref_ct(pick(everything()))) |>
+    pivot_longer(all_of(targets), names_to = "gene", values_to = "ct") |>
+    mutate(gene = factor(gene, levels = targets),
+           dct = ct - ref_ct) |>
+    mutate(ddct = dct - mean(dct[dose == "0"]), .by = c(gene, delivery)) |>
+    select(delivery, dose, Task, gene, ddct)
 
   # Stats on ddCT (log2 scale), per gene x delivery: ANOVA, assumption checks, Dunnett vs 0 dose
   cat("\n== ANOVA ==\n")
@@ -121,15 +107,15 @@ run_analysis <- function(ref_ct, ref_label, outfile) {
     geom_col(fill = "steelblue") +
     geom_errorbar(aes(ymin = fc_lower, ymax = fc_upper), width = 0.2) +
     ggpubr::stat_pvalue_manual(stat_plot, x = "group2", label = "p.adj.signif", hide.ns = FALSE) +
-    facet_wrap(gene ~ delivery, scales = "free_y", nrow = 2, labeller = label_wrap_gen(multi_line = FALSE)) +
+    facet_wrap(gene ~ delivery, scales = "free_y", nrow = length(targets), labeller = label_wrap_gen(multi_line = FALSE)) +
     scale_y_continuous(expand = expansion(mult = c(0, 0.15))) +
-    labs(title = "DUSP11 and ISG15 expression",
+    labs(title = paste(paste(targets, collapse = " and "), "expression"),
          subtitle = paste0("Normalized to ", ref_label, "; fold change vs 0 dose within each delivery method"),
          x = "Dose", y = "Fold change vs 0 dose") +
     theme_minimal()
-  ggsave(outfile, plot = p, width = 8, height = 6, dpi = 300)
+  ggsave(outfile, plot = p, width = 8, height = 1 + 2.5 * length(targets), dpi = 300)
 
-  invisible(df_plot)
+  invisible(list(plot_data = df_plot, stats = stat_test))
 }
 
 # Reference = geometric mean of RNA18S1 and PPIA expression.
@@ -144,3 +130,6 @@ run_analysis(\(d) d$RNA18S1, "RNA18S1 only",
 # Reference = PPIA only, for comparison
 run_analysis(\(d) d$PPIA, "PPIA only",
              "TN072/72.5/TN072.5_foldchange_PPIA.png")
+
+# Reference-gene stability: PPIA as a target, normalized to RNA18S1
+run_analysis(\(d) d$RNA18S1, "RNA18S1", "TN072/72.5/TN072.5_PPIA_vs_18S.png", targets = "PPIA")
