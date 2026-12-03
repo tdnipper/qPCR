@@ -127,8 +127,9 @@ p_fc <- fc_summary |>
   stat_pvalue_manual(stat_pos, x = "group2", label = "p.adj.signif", hide.ns = FALSE) +
   facet_wrap(~infection) +
   scale_y_continuous(expand = expansion(mult = c(0, 0.1))) +
-  labs(title = "DUSP11 expression",
+  labs(title = "DUSP11 expression during U0126 MEK inhibition",
        subtitle = "Normalized to RNA18S1; fold change vs 0 µM within each infection status",
-       x = "Dose", y = "Fold change vs 0 µM (2^-ddCT)") +
+       x = "", y = "Fold change vs 0 µM (2^-ddCT)",
+       caption = "76.1") +
   theme_minimal()
 ggsave("TN076/76.1/76.1_foldchange_plot.png", p_fc, dpi = 300, height = 4, width = 7)
